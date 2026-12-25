@@ -65,9 +65,11 @@ export async function callGemini({
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-
     if (!res.ok) {
-      throw new Error(`Gemini API error: HTTP ${res.status}`);
+      const errorBody = await res.text();
+      throw new Error(
+         `Gemini API error: HTTP ${res.status} - ${errorBody.slice(0, 500)}`
+      );
     }
 
     const data = await res.json();

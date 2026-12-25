@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './services/api.js';
 import { connectLiveSocket, mergeBalls } from './services/wsClient.js';
 import { useAuth } from './context/AuthContext.jsx';
@@ -11,6 +11,31 @@ function formatBallChip(b) {
   if (b.runs === 4) return { label: '4', cls: 'four' };
   return { label: String(b.runs), cls: '' };
 }
+
+const CommentaryRow = memo(function CommentaryRow({ ball }) {
+  return (
+    <div className="ball-row">
+      <div className="ball-meta">
+        <div>{ball.over - 1}.{ball.ball}</div>
+        <div>#{ball.seq}</div>
+      </div>
+
+      <div className="ball-comm">
+        <strong>{ball.bowler} to {ball.striker}</strong>
+        <div>
+          {ball.commentary ||
+            (ball.isWicket
+              ? `WICKET (${ball.wicketType})`
+              : `${ball.runs + ball.extras} run(s)`)}
+        </div>
+        <small>
+          Inn {ball.innings} · {ball.score.runs}/{ball.score.wickets}
+          {ball.commentarySource ? ` · ${ball.commentarySource}` : ''}
+        </small>
+      </div>
+    </div>
+  );
+});
 
 function AuthModal({ onClose }) {
   const { login, signup } = useAuth();
@@ -102,18 +127,22 @@ export default function App() {
   // Simulator feedback
   const [simFeedback, setSimFeedback] = useState('');
 
-  // Load match list & leaderboard
+  // Load match list once
   useEffect(() => {
     api.listMatches()
       .then((d) => {
         const list = d.matches || [];
         setMatches(list);
-        if (list.length > 0 && !list.some((m) => m.id === selectedMatchId)) {
-          setSelectedMatchId(list[0].id);
+        if (list.length > 0) {
+          setSelectedMatchId((currentId) =>
+            list.some((m) => m.id === currentId)
+              ? currentId
+              : list[0].id
+          );
         }
       })
       .catch(() => {});
-  }, [selectedMatchId]);
+  }, []);
 
   // Connect native WebSocket at /ws?matchId=<id>&since=<seq>
   useEffect(() => {
@@ -162,6 +191,14 @@ export default function App() {
   const latestBall = ballsDesc[0] || null;
   const activeMatch = matches.find((m) => m.id === selectedMatchId) || null;
   const recentStrip = ballsDesc.slice(0, 12).reverse();
+  useEffect(() => {
+  const currentInnings =
+    latestBall?.innings ?? activeMatch?.currentInningsNumber;
+
+  if (currentInnings) {
+    setPredInnings(String(currentInnings));
+  }
+}, [latestBall?.innings, activeMatch?.currentInningsNumber]);
 
   async function handlePredict(e) {
     e.preventDefault();
@@ -295,23 +332,8 @@ export default function App() {
               {ballsDesc.length === 0 && (
                 <div className="muted">Waiting for live deliveries on /ws?matchId={selectedMatchId}&since=0...</div>
               )}
-              {ballsDesc.map((b) => (
-                <div key={b.seq} className="ball-row">
-                  <div className="ball-meta">
-                    <div>{b.over - 1}.{b.ball}</div>
-                    <div>#{b.seq}</div>
-                  </div>
-                  <div className="ball-comm">
-                    <strong>{b.bowler} to {b.striker}</strong>
-                    <div>
-                      {b.commentary || (b.isWicket ? `WICKET (${b.wicketType})` : `${b.runs + b.extras} run(s)`)}
-                    </div>
-                    <small>
-                      Inn {b.innings} · {b.score.runs}/{b.score.wickets}
-                      {b.commentarySource ? ` · ${b.commentarySource}` : ''}
-                    </small>
-                  </div>
-                </div>
+              {ballsDesc.map((ball) => (
+                <CommentaryRow key={ball.seq} ball={ball} />
               ))}
             </div>
           </section>

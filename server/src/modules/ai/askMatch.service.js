@@ -33,7 +33,8 @@ export function createAskMatchService({ getMatchStatsSnapshot, generateFn = null
     try {
       const answer = await runGenerate(snapshot, question);
       return { answer: String(answer).trim() };
-    } catch {
+    } catch (err) {
+      console.error('[Ask Match] Gemini error:', err.message);
       // Safe grounded fallback using ONLY stored stats (never invents missing facts)
       const current =
         snapshot.innings.find((i) => i.inningsNumber === snapshot.match.currentInningsNumber) ||

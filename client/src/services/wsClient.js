@@ -1,16 +1,36 @@
+const MAX_STORED_BALLS = 300;
+
 export function mergeBalls(existingMap, incomingBalls) {
   const next = new Map(existingMap);
   let maxSeq = 0;
+
   for (const seq of next.keys()) {
     if (seq > maxSeq) maxSeq = seq;
   }
+
   for (const ball of incomingBalls) {
     if (ball && typeof ball.seq === 'number') {
       const prev = next.get(ball.seq);
-      next.set(ball.seq, prev ? { ...prev, ...ball, commentary: ball.commentary || prev.commentary } : ball);
+
+      next.set(
+        ball.seq,
+        prev
+          ? { ...prev, ...ball, commentary: ball.commentary || prev.commentary }
+          : ball
+      );
+
       if (ball.seq > maxSeq) maxSeq = ball.seq;
     }
   }
+
+  const oldestSeqs = [...next.keys()]
+    .sort((a, b) => a - b)
+    .slice(0, Math.max(0, next.size - MAX_STORED_BALLS));
+
+  for (const seq of oldestSeqs) {
+    next.delete(seq);
+  }
+
   return { map: next, maxSeq };
 }
 

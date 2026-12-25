@@ -33,24 +33,43 @@ export async function closePool() {
   }
 }
 
+
+
 export async function withTransaction(pool, fn, { statementTimeoutMs } = {}) {
   const client = await pool.connect();
+  let clientError = null;
+
+  // Handle unexpected errors on this database client.
+  const onClientError = (err) => {
+    clientError = err;
+    console.error('[DB] Checked-out client error:', err.message);
+  };
+
+  client.on('error', onClientError);
+
   try {
     await client.query('BEGIN');
+
     if (statementTimeoutMs) {
-      await client.query(`SET LOCAL statement_timeout = ${Number(statementTimeoutMs)}`);
+      await client.query(
+        `SET LOCAL statement_timeout = ${Number(statementTimeoutMs)}`
+      );
     }
+
     const result = await fn(client);
     await client.query('COMMIT');
+
     return result;
   } catch (err) {
     try {
       await client.query('ROLLBACK');
     } catch {
-      // ignore rollback errors on broken connections
+      // Ignore rollback errors on broken connections.
     }
+
     throw err;
   } finally {
-    client.release();
+    client.removeListener('error', onClientError);
+    client.release(clientError || undefined);
   }
 }

@@ -23,3 +23,9 @@ Thumbs.db
 # IDE settings
 .vscode/
 .idea/
+
+# Temporary backups and editor swap files
+*.backup
+*.save
+*.save.*
+*.swp
