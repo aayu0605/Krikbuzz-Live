@@ -344,23 +344,33 @@ export default function App() {
 }, [latestBall?.innings, activeMatch?.currentInningsNumber]);
 
   async function handlePredict(e) {
-    e.preventDefault();
-    if (!user) {
-      setShowAuth(true);
-      return;
-    }
-    setPredFeedback(null);
-    try {
-      await api.submitPrediction(selectedMatchId, {
-        innings: Number(predInnings),
-        over: Number(predOver),
-        bucket: predBucket,
-      });
-      setPredFeedback({ ok: true, text: `Locked in "${predBucket}" for Innings ${predInnings}, Over ${predOver}!` });
-    } catch (err) {
-      setPredFeedback({ ok: false, text: err.message });
-    }
+  e.preventDefault();
+
+  if (!user) {
+    setShowAuth(true);
+    return;
   }
+
+  setPredFeedback(null);
+
+  try {
+    await api.submitPrediction(selectedMatchId, {
+      innings: Number(predInnings),
+      over: Number(predOver),
+      bucket: predBucket,
+    });
+
+    const data = await api.getLeaderboard(selectedMatchId);
+    setLeaderboard(data.leaderboard || []);
+
+    setPredFeedback({
+      ok: true,
+      text: `Locked in "${predBucket}" for Innings ${predInnings}, Over ${predOver}!`,
+    });
+  } catch (err) {
+    setPredFeedback({ ok: false, text: err.message });
+  }
+}
 
   async function handleSendChat(e) {
     e.preventDefault();
