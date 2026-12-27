@@ -1,3 +1,4 @@
+
 const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 export function getToken() {
@@ -28,7 +29,9 @@ async function request(path, options = {}) {
     'Content-Type': 'application/json',
     ...(options.headers || {}),
   };
+
   const token = getToken();
+
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
@@ -39,6 +42,7 @@ async function request(path, options = {}) {
   });
 
   let data = null;
+
   try {
     data = await res.json();
   } catch {
@@ -52,35 +56,65 @@ async function request(path, options = {}) {
     err.details = data?.details;
     throw err;
   }
+
   return data;
 }
 
 export const api = {
   health: () => request('/api/health'),
+
   signup: (payload) =>
-    request('/api/auth/signup', { method: 'POST', body: JSON.stringify(payload) }),
+    request('/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   login: (payload) =>
-    request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
+    request('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  requestPasswordReset: (email) =>
+    request('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+
+  resetPassword: (token, password) =>
+    request('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    }),
+
   listMatches: () => request('/api/matches'),
+
   getBalls: (matchId, since = 0) =>
     request(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}`),
+
   submitPrediction: (matchId, payload) =>
     request(`/api/matches/${encodeURIComponent(matchId)}/predictions`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
   getLeaderboard: (matchId) =>
     request(`/api/matches/${encodeURIComponent(matchId)}/leaderboard`),
+
   sendChat: (matchId, text) =>
     request(`/api/matches/${encodeURIComponent(matchId)}/chat`, {
       method: 'POST',
       body: JSON.stringify({ text }),
     }),
+
   askMatch: (matchId, question) =>
     request(`/api/matches/${encodeURIComponent(matchId)}/ask`, {
       method: 'POST',
       body: JSON.stringify({ question }),
     }),
+
   simulateBall: (matchId) =>
-    request(`/api/matches/${encodeURIComponent(matchId)}/simulate`, { method: 'POST' }),
+    request(`/api/matches/${encodeURIComponent(matchId)}/simulate`, {
+      method: 'POST',
+    }),
 };

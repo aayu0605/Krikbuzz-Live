@@ -37,26 +37,62 @@ const CommentaryRow = memo(function CommentaryRow({ ball }) {
   );
 });
 
+
 function AuthModal({ onClose }) {
   const { login, signup } = useAuth();
-  const [mode, setMode] = useState('login');
+
+  const resetToken = new URLSearchParams(window.location.search).get('token') || '';
+  const isResetRoute = window.location.pathname === '/reset-password';
+
+  const [mode, setMode] = useState(
+    isResetRoute ? 'reset' : 'login'
+  );
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
+
+  function changeMode(nextMode) {
+    setMode(nextMode);
+    setError('');
+    setMessage('');
+    setPassword('');
+    setConfirmPassword('');
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
+    setMessage('');
     setLoading(true);
+
     try {
-      if (mode === 'signup') {
+      if (mode === 'forgot') {
+        const result = await api.requestPasswordReset(email.trim());
+        setMessage(result.message);
+      } else if (mode === 'reset') {
+        if (!resetToken) {
+          throw new Error('Reset link is missing or invalid. Request a new link.');
+        }
+
+        if (password !== confirmPassword) {
+          throw new Error('Passwords do not match.');
+        }
+
+        const result = await api.resetPassword(resetToken, password);
+        setMessage(result.message);
+        setPassword('');
+        setConfirmPassword('');
+      } else if (mode === 'signup') {
         await signup({ email, password, name });
+        onClose();
       } else {
         await login({ email, password });
+        onClose();
       }
-      onClose();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -64,34 +100,139 @@ function AuthModal({ onClose }) {
     }
   }
 
+  const title = {
+    login: 'Sign In to Krikbuzz Live',
+    signup: 'Create Fan Account',
+    forgot: 'Forgot Password',
+    reset: 'Create New Password',
+  }[mode];
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h3>{mode === 'signup' ? 'Create Fan Account' : 'Sign In to Krikbuzz Live'}</h3>
+        <h3>{title}</h3>
+
         <form onSubmit={handleSubmit}>
           {mode === 'signup' && (
             <div className="field">
               <label>Name</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Your name" />
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                placeholder="Your name"
+              />
             </div>
           )}
-          <div className="field">
-            <label>Email</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="you@example.com" />
-          </div>
-          <div className="field">
-            <label>Password</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
-          </div>
+
+          {(mode === 'login' || mode === 'signup' || mode === 'forgot') && (
+            <div className="field">
+              <label>Email</label>
+              <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              placeholder="you@example.com"
+              />
+            </div>
+          )}
+
+          {(mode === 'login' || mode === 'signup' || mode === 'reset') && (
+            <div className="field">
+              <label>{mode === 'reset' ? 'New Password' : 'Password'}</label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                minLength={6}
+                maxLength={128}
+                placeholder={mode === 'reset' ? 'Enter new password' : ''}
+              />
+            </div>
+          )}
+
+          {mode === 'reset' && (
+            <div className="field">
+              <label>Confirm New Password</label>
+              <input
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+                minLength={6}
+                maxLength={128}
+                placeholder="Enter password again"
+              />
+            </div>
+          )}
+
           {error && <div className="feedback err">{error}</div>}
+          {message && <div className="feedback">{message}</div>}
+
           <div className="row-inline" style={{ marginTop: 14 }}>
-            <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={loading}>
-              {loading ? 'Please wait...' : mode === 'signup' ? 'Sign Up' : 'Login'}
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ flex: 1 }}
+              disabled={loading}
+            >
+              {loading
+                ? 'Please wait...'
+                : mode === 'signup'
+                  ? 'Sign Up'
+                  : mode === 'forgot'
+                    ? 'Send Reset Link'
+                    : mode === 'reset'
+                      ? 'Reset Password'
+                      : 'Login'}
             </button>
-            <button type="button" className="btn" onClick={() => setMode(mode === 'signup' ? 'login' : 'signup')}>
-              {mode === 'signup' ? 'Have an account?' : 'Need account?'}
-            </button>
+
+            {mode === 'login' && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => changeMode('signup')}
+              >
+                Need account?
+              </button>
+            )}
+
+            {mode === 'signup' && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => changeMode('login')}
+              >
+                Have an account?
+              </button>
+            )}
           </div>
+
+          {mode === 'login' && (
+            <p style={{ marginTop: 12, textAlign: 'center' }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => changeMode('forgot')}
+              >
+                Forgot Password?
+              </button>
+            </p>
+          )}
+
+          {(mode === 'forgot' || mode === 'reset') && (
+            <p style={{ marginTop: 12, textAlign: 'center' }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => changeMode('login')}
+              >
+                Back to Login
+              </button>
+            </p>
+          )}
         </form>
       </div>
     </div>
@@ -107,7 +248,9 @@ export default function App() {
   const [wsStatus, setWsStatus] = useState('connecting');
   const [leaderboard, setLeaderboard] = useState([]);
   const [chatMessages, setChatMessages] = useState([]);
-  const [showAuth, setShowAuth] = useState(false);
+  const [showAuth, setShowAuth] = useState(
+    () => window.location.pathname === '/reset-password'
+  );
 
   // Prediction state
   const [predInnings, setPredInnings] = useState(1);

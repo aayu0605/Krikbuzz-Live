@@ -1,3 +1,4 @@
+
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
@@ -32,6 +33,12 @@ function createTestHarness() {
         const user = { id: u.id, email: u.email, name: u.name, role: u.role };
         return { token: signToken(user), user };
       },
+      requestPasswordReset: async () => ({
+        message: 'If an account exists with that email, a password reset link will be sent.',
+      }),
+      resetPassword: async () => ({
+        message: 'Password reset successful. You can now log in.',
+      }),
     },
     matchesService: {
       listMatches: async () => [{ id: 'demo', title: 'Live Demo', status: 'LIVE' }],
@@ -91,7 +98,7 @@ function createTestHarness() {
   return { app, wsBroadcasts };
 }
 
-describe('Exact 11-route Krikbuzz Live API Contract', () => {
+describe('Krikbuzz Live API Contract', () => {
   let harness;
   let fanToken;
   let adminToken;
@@ -119,6 +126,30 @@ describe('Exact 11-route Krikbuzz Live API Contract', () => {
     assert.equal(loginRes.status, 200);
     assert.ok(loginRes.body.token);
     assert.equal(loginRes.body.user.role, 'fan');
+  });
+
+  it('POST /api/auth/forgot-password returns a generic response', async () => {
+    const res = await request(harness.app)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'fan@example.com' });
+
+    assert.equal(res.status, 200);
+    assert.equal(
+      res.body.message,
+      'If an account exists with that email, a password reset link will be sent.'
+    );
+  });
+
+  it('POST /api/auth/reset-password returns success response', async () => {
+    const res = await request(harness.app)
+      .post('/api/auth/reset-password')
+      .send({ token: 'a'.repeat(64), password: 'newpassword123' });
+
+    assert.equal(res.status, 200);
+    assert.equal(
+      res.body.message,
+      'Password reset successful. You can now log in.'
+    );
   });
 
   it('GET /api/matches and GET /api/matches/:id/balls?since=<seq> match exact format', async () => {

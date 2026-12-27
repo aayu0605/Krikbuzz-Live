@@ -15,6 +15,7 @@ import { createCommentaryQueue } from './modules/ai/commentary.queue.js';
 import { createAskMatchService } from './modules/ai/askMatch.service.js';
 import { createScoringService } from './modules/scoring/scoring.service.js';
 import { createSimulatorManager } from './modules/simulator/simulator.manager.js';
+import { createPasswordResetMailer } from './modules/auth/mailer.js';
 
 async function bootstrap() {
   const pool = getPool();
@@ -26,8 +27,22 @@ async function bootstrap() {
     maxRequests: env.CHAT_RATE_LIMIT_MAX,
     windowMs: env.CHAT_RATE_LIMIT_WINDOW_MS,
   });
+    const passwordResetRateLimiter = createSlidingWindowLimiter({
+    maxRequests: 3,
+    windowMs: 15 * 60 * 1000,
+  });
+  const passwordResetMailer =
+    env.SMTP_USER && env.SMTP_APP_PASSWORD
+      ? createPasswordResetMailer({
+          smtpUser: env.SMTP_USER,
+          smtpAppPassword: env.SMTP_APP_PASSWORD,
+          appBaseUrl: env.APP_BASE_URL,
+        })
+      : null;
 
-  const authService = createAuthService(pool);
+  const authService = createAuthService(pool, {
+  mailer: passwordResetMailer,
+});
   const matchesService = createMatchesService(pool);
   const predictionsService = createPredictionsService(pool);
   const chatService = createChatService({ pool, broadcaster: hub, rateLimiter: chatRateLimiter });
@@ -53,6 +68,7 @@ async function bootstrap() {
     chatService,
     askMatchService,
     simulatorManager,
+    passwordResetRateLimiter,
   });
 
   const server = http.createServer(app);

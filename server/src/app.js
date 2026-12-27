@@ -1,19 +1,26 @@
+
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { env } from './config/env.js';
 import { asyncHandler, AppError } from './utils/AppError.js';
-import { requireAuth, optionalAuth } from './middleware/auth.middleware.js';
+import { createAuthMiddleware } from './middleware/auth.middleware.js';
 import { requireRole } from './middleware/role.middleware.js';
 import { validateBody } from './middleware/validate.middleware.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
-import { signupSchema, loginSchema } from './modules/auth/auth.service.js';
+import {
+  signupSchema,
+  loginSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+} from './modules/auth/auth.service.js';
+import { createSlidingWindowLimiter } from './middleware/rateLimit.middleware.js';
 import { predictionSchema } from './modules/predictions/predictions.service.js';
 import { chatSchema } from './modules/chat/chat.service.js';
 import { askSchema } from './modules/ai/askMatch.service.js';
 
 /**
- * Creates the Express app with the EXACT 11-route Krikbuzz Live API contract.
+ * Creates the Express app with the Krikbuzz Live API contract.
  * Dependency-injected so integration tests can mount cleanly without side effects.
  */
 export function createApp({
@@ -23,9 +30,17 @@ export function createApp({
   chatService,
   askMatchService,
   simulatorManager,
+  passwordResetRateLimiter = createSlidingWindowLimiter({
+    maxRequests: 3,
+    windowMs: 15 * 60 * 1000,
+  }),
   corsOrigin = env.CORS_ORIGIN,
 }) {
   const app = express();
+
+  const { requireAuth, optionalAuth } = createAuthMiddleware({
+    isTokenCurrent: authService.isTokenCurrent,
+  });
 
   app.use(helmet());
   app.use(
@@ -36,12 +51,12 @@ export function createApp({
   );
   app.use(express.json({ limit: '100kb' }));
 
-  // 1. GET /api/health -> EXACTLY { status: "ok" }
+  // 1. GET /api/health
   app.get('/api/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
   });
 
-  // 2. POST /api/auth/signup -> { token, user }
+  // 2. POST /api/auth/signup
   app.post(
     '/api/auth/signup',
     validateBody(signupSchema),
@@ -51,12 +66,44 @@ export function createApp({
     })
   );
 
-  // 3. POST /api/auth/login -> { token, user }
+  // 3. POST /api/auth/login
   app.post(
     '/api/auth/login',
     validateBody(loginSchema),
     asyncHandler(async (req, res) => {
       const result = await authService.login(req.body);
+      res.status(200).json(result);
+    })
+  );
+
+  // POST /api/auth/forgot-password
+  app.post(
+    '/api/auth/forgot-password',
+    validateBody(forgotPasswordSchema),
+    asyncHandler(async (req, res) => {
+      const email = req.body.email.trim().toLowerCase();
+      const limit = passwordResetRateLimiter.check(String(req.ip) + ':' + email);
+
+      if (!limit.allowed) {
+        res.set('Retry-After', String(limit.retryAfterSeconds));
+        throw new AppError(
+          429,
+          'Too many password reset requests. Please try again later.',
+          'RESET_RATE_LIMIT'
+        );
+      }
+
+      const result = await authService.requestPasswordReset({ email });
+      res.status(200).json(result);
+    })
+  );
+
+  // POST /api/auth/reset-password
+  app.post(
+    '/api/auth/reset-password',
+    validateBody(resetPasswordSchema),
+    asyncHandler(async (req, res) => {
+      const result = await authService.resetPassword(req.body);
       res.status(200).json(result);
     })
   );
@@ -70,24 +117,30 @@ export function createApp({
     })
   );
 
-  // 5. GET /api/matches/:id/balls?since=<seq> -> { balls: [...] }
+  // 5. GET /api/matches/:id/balls?since=<seq>
   app.get(
     '/api/matches/:id/balls',
     asyncHandler(async (req, res) => {
       const rawSince = req.query.since;
       let since = 0;
+
       if (rawSince !== undefined && rawSince !== '') {
         if (!/^\d+$/.test(String(rawSince))) {
-          throw new AppError(400, 'since query parameter must be a non-negative integer', 'INVALID_SINCE');
+          throw new AppError(
+            400,
+            'since query parameter must be a non-negative integer',
+            'INVALID_SINCE'
+          );
         }
         since = Number(rawSince);
       }
+
       const balls = await matchesService.getBallsSince(req.params.id, since);
       res.status(200).json({ balls });
     })
   );
 
-  // 6. POST /api/matches/:id/predictions -> { innings, over, bucket }
+  // 6. POST /api/matches/:id/predictions
   app.post(
     '/api/matches/:id/predictions',
     requireAuth,
@@ -100,6 +153,7 @@ export function createApp({
         over: req.body.over,
         bucket: req.body.bucket,
       });
+
       res.status(201).json({ prediction });
     })
   );
@@ -113,7 +167,7 @@ export function createApp({
     })
   );
 
-  // 8. POST /api/matches/:id/chat -> { text } (422 if abusive, 429 if >5 msgs/10s)
+  // 8. POST /api/matches/:id/chat
   app.post(
     '/api/matches/:id/chat',
     requireAuth,
@@ -124,11 +178,12 @@ export function createApp({
         user: req.user,
         text: req.body.text,
       });
+
       res.status(201).json({ message });
     })
   );
 
-  // 9. POST /api/matches/:id/ask -> { question } returns { answer }
+  // 9. POST /api/matches/:id/ask
   app.post(
     '/api/matches/:id/ask',
     optionalAuth,
@@ -138,23 +193,26 @@ export function createApp({
         matchId: req.params.id,
         question: req.body.question,
       });
+
       res.status(200).json(result);
     })
   );
 
-  // 10. POST /api/matches/:id/simulate -> admin ONLY
+  // 10. POST /api/matches/:id/simulate (admin only)
   app.post(
     '/api/matches/:id/simulate',
     requireAuth,
     requireRole('admin'),
     asyncHandler(async (req, res) => {
-      const forcedDelivery = req.body && req.body.delivery ? req.body.delivery : null;
+      const forcedDelivery =
+        req.body && req.body.delivery ? req.body.delivery : null;
+
       const ball = await simulatorManager.step(req.params.id, forcedDelivery);
       res.status(200).json({ ball });
     })
   );
 
-  // (11th route is native WebSocket /ws?matchId=<id>&since=<seq>, mounted in server.js)
+  // 11th route: native WebSocket /ws mounted in server.js.
 
   app.use(notFoundHandler);
   app.use(errorHandler);
