@@ -79,7 +79,7 @@ async function bootstrap() {
     matchExists: matchesService.matchExists,
   });
 
-  server.listen(env.PORT, () => {
+  server.listen(env.PORT, '0.0.0.0', () => {
     console.log(`[Server] Krikbuzz Live listening on http://localhost:${env.PORT}`);
     console.log(`[Server] Native WebSocket ready at ws://localhost:${env.PORT}/ws?matchId=demo&since=0`);
 
