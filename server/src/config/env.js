@@ -25,7 +25,7 @@ const envSchema = z.object({
   SMTP_USER: z.string().email().optional(),
   SMTP_APP_PASSWORD: z.string().optional(),
   APP_BASE_URL: z.string().url().default('http://localhost:5173'),
-  GEMINI_MODEL: z.string().default('gemini-2.0-flash'),
+  GEMINI_MODEL: z.string().default('gemini-3.8-flash'),
   GEMINI_TIMEOUT_MS: z.coerce.number().int().min(500).max(15000).default(5000),
   CHAT_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(5),
   CHAT_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(10000),
